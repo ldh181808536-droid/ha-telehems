@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "连接赫马云端",
+        "description": "使用赫马 App 的账号密码登录。手机号会自动按 +86 中国区号处理；若远程设备处于断电/离线状态，开关仍可点击下发指令。",
+        "data": {
+          "username": "账号（手机号或邮箱）",
+          "password": "密码"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "账号或密码错误，请核对赫马 App 登录信息",
+      "cannot_connect": "无法连接赫马云端服务器，请稍后重试",
+      "unknown": "发生未知错误"
+    },
+    "abort": {
+      "already_configured": "该赫马账号已接入"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "赫马 TeleHEMS 设置",
+        "data": {
+          "scan_interval": "状态刷新间隔（秒）"
+        }
+      }
+    }
+  }
+}
