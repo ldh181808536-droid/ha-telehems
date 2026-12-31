@@ -46,8 +46,7 @@ class TeleHEMSSwitch(CoordinatorEntity[TeleHEMSDataUpdateCoordinator], SwitchEnt
     def __init__(self, coordinator: TeleHEMSDataUpdateCoordinator, appliance_id: str) -> None:
         super().__init__(coordinator)
         self.appliance_id = appliance_id
-        meta = (coordinator.data or {}).get("appliances", {}).get(appliance_id, {})
-        self._attr_name = meta.get("applianceName") or appliance_id
+        self._attr_name = None
         self._attr_unique_id = f"{DOMAIN}_{appliance_id}"
 
     @property
