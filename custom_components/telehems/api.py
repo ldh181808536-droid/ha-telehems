@@ -45,6 +45,10 @@ class TeleHEMSApiError(TeleHEMSError):
     """Business / network API error."""
 
 
+class TeleHEMSOfflineError(TeleHEMSApiError):
+    """Remote appliance is offline (device not powered / unreachable)."""
+
+
 def _pkcs7_pad(data: bytes) -> bytes:
     padder = padding.PKCS7(128).padder()
     return padder.update(data) + padder.finalize()
@@ -216,7 +220,10 @@ class TeleHEMSClient:
             dec = aes_dec_hex(hex_body, pk_bytes)
             result = json.loads(dec)
             if isinstance(result, dict) and result.get("error"):
-                raise TeleHEMSApiError(f"{method_name} error: {result}")
+                msg = result.get("error_description") or result.get("error")
+                if result.get("error") == "ERROR_DEVICE_OFFLINE" or "离线" in str(msg):
+                    raise TeleHEMSOfflineError(f"{msg}")
+                raise TeleHEMSApiError(f"{method_name} failed: {msg}")
             return result
         except TeleHEMSError:
             raise
