@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import logging
+import random
 import time
 
 from homeassistant.config_entries import ConfigEntry
@@ -12,7 +13,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import TeleHEMSClient, TeleHEMSAuthError, TeleHEMSError
-from .const import APPLIANCE_CACHE_SECONDS, DOMAIN
+from .const import APPLIANCE_CACHE_SECONDS, DOMAIN, MIN_SCAN_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +35,8 @@ class TeleHEMSDataUpdateCoordinator(DataUpdateCoordinator[dict]):
             update_interval=timedelta(seconds=scan_interval),
             config_entry=config_entry,
         )
+        self._base_scan_interval = max(int(scan_interval), MIN_SCAN_INTERVAL)
+        self.update_interval = self._random_interval()
         self.client = client
         self._appliances_cache: list[dict] = []
         self._appliances_fetched_at: float = 0.0
@@ -81,7 +84,13 @@ class TeleHEMSDataUpdateCoordinator(DataUpdateCoordinator[dict]):
             "scenes": dict(self._scenes_cache),
         }
 
+    def _random_interval(self) -> timedelta:
+        """在基准间隔的 80%~150% 之间随机取值，避免每天固定时间轮询。"""
+        base = self._base_scan_interval
+        return timedelta(seconds=random.randint(max(MIN_SCAN_INTERVAL, int(base * 0.8)), int(base * 1.5)))
+
     async def _async_update_data(self) -> dict:
+        self.update_interval = self._random_interval()
         try:
             return await self.hass.async_add_executor_job(self._fetch_sync)
         except TeleHEMSAuthError as err:

@@ -1,12 +1,14 @@
 {
   "domain": "telehems",
   "name": "赫马 TeleHEMS",
-  "codeowners": ["@ldh181808536-droid"],
+  "codeowners": [
+    "@ldh181808536-droid"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/ldh181808536-droid/ha-telehems",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/ldh181808536-droid/ha-telehems/issues",
   "requirements": [],
-  "version": "1.0.2"
+  "version": "1.0.3"
 }
