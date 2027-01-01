@@ -47,6 +47,9 @@ class TeleHEMSDataUpdateCoordinator(DataUpdateCoordinator[dict]):
         self._appliances_fetched_at: float = 0.0
         self._scenes_cache: dict[str, dict] = {}
         self._scenes_fetched_at: float = 0.0
+        # appliance_id -> 已受理但云端尚未回报的目标运行态，
+        # 窗口内压住迟到快照，避免卡片闪回旧状态。
+        self._settle: dict[str, tuple[str, float, float, int]] = {}
 
     def _fetch_sync(self) -> dict:
         self.client.ensure_login()
@@ -99,16 +102,54 @@ class TeleHEMSDataUpdateCoordinator(DataUpdateCoordinator[dict]):
     async def _async_update_data(self) -> dict:
         self.update_interval = self._random_interval()
         try:
-            return await self.hass.async_add_executor_job(self._fetch_sync)
+            data = await self.hass.async_add_executor_job(self._fetch_sync)
         except TeleHEMSAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except TeleHEMSError as err:
             raise UpdateFailed(str(err)) from err
+        return self._apply_settle(data)
+
+    def _apply_settle(self, data: dict) -> dict:
+        """Keep the accepted run state until the cloud reports it.
+
+        红外空调/设备的状态回报本身有延迟，控制后马上轮询经常拿到旧
+        runState，卡片就会"变一下→闪回→再变一下"。这里沿用已受理值，
+        只有持续相反才放行。
+        """
+        if not self._settle:
+            return data
+        now = time.monotonic()
+        appliances = dict(data.get("appliances") or {})
+        for appliance_id, entry in list(self._settle.items()):
+            wanted, expiry, hold_until, mismatches = entry
+            if now >= expiry:
+                self._settle.pop(appliance_id, None)
+                continue
+            item = dict(appliances.get(appliance_id) or {})
+            if not item:
+                self._settle.pop(appliance_id, None)
+                continue
+            if str(item.get("runState")) == wanted:
+                self._settle.pop(appliance_id, None)
+                continue
+            if now < hold_until:
+                item["runState"] = wanted
+            else:
+                mismatches += 1
+                if mismatches < 2:
+                    item["runState"] = wanted
+                    self._settle[appliance_id] = (wanted, expiry, hold_until, mismatches)
+                else:
+                    self._settle.pop(appliance_id, None)
+            appliances[appliance_id] = item
+        return {**data, "appliances": appliances}
 
     def apply_switch_result(self, appliance_id: str, result: dict | None, is_on: bool) -> None:
         """Optimistically update switch state right after a control command."""
         if not self.data:
             return
+        now = time.monotonic()
+        self._settle[str(appliance_id)] = ("1" if is_on else "0", now + 60.0, now + 8.0, 0)
         appliances = dict(self.data.get("appliances") or {})
         item = dict(appliances.get(appliance_id) or {})
         if result:
