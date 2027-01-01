@@ -14,6 +14,7 @@ from .const import (
     CONF_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
 )
 
@@ -92,7 +93,7 @@ class TeleHEMSOptionsFlow(config_entries.OptionsFlow):
                     ): selector.NumberSelector(
                         selector.NumberSelectorConfig(
                             min=MIN_SCAN_INTERVAL,
-                            max=300,
+                            max=MAX_SCAN_INTERVAL,
                             step=1,
                             mode=selector.NumberSelectorMode.BOX,
                             unit_of_measurement="秒",

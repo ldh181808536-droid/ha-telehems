@@ -13,7 +13,12 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import TeleHEMSClient, TeleHEMSAuthError, TeleHEMSError
-from .const import APPLIANCE_CACHE_SECONDS, DOMAIN, MIN_SCAN_INTERVAL
+from .const import (
+    APPLIANCE_CACHE_SECONDS,
+    DOMAIN,
+    MAX_SCAN_INTERVAL,
+    MIN_SCAN_INTERVAL,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,7 +40,7 @@ class TeleHEMSDataUpdateCoordinator(DataUpdateCoordinator[dict]):
             update_interval=timedelta(seconds=scan_interval),
             config_entry=config_entry,
         )
-        self._base_scan_interval = max(int(scan_interval), MIN_SCAN_INTERVAL)
+        self._base_scan_interval = min(max(int(scan_interval), MIN_SCAN_INTERVAL), MAX_SCAN_INTERVAL)
         self.update_interval = self._random_interval()
         self.client = client
         self._appliances_cache: list[dict] = []
@@ -85,9 +90,11 @@ class TeleHEMSDataUpdateCoordinator(DataUpdateCoordinator[dict]):
         }
 
     def _random_interval(self) -> timedelta:
-        """在基准间隔的 80%~150% 之间随机取值，避免每天固定时间轮询。"""
+        """在 3～4 小时之间随机取值，避免频繁轮询触发风控。"""
         base = self._base_scan_interval
-        return timedelta(seconds=random.randint(max(MIN_SCAN_INTERVAL, int(base * 0.8)), int(base * 1.5)))
+        low = max(MIN_SCAN_INTERVAL, min(int(base * 0.85), MAX_SCAN_INTERVAL))
+        high = max(low, min(MAX_SCAN_INTERVAL, int(base * 1.14)))
+        return timedelta(seconds=random.randint(low, high))
 
     async def _async_update_data(self) -> dict:
         self.update_interval = self._random_interval()
