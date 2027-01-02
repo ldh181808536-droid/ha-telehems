@@ -88,11 +88,15 @@ class TeleHEMSSwitch(CoordinatorEntity[TeleHEMSDataUpdateCoordinator], SwitchEnt
         }
 
     async def _async_set_state(self, turn_on: bool) -> None:
+        # 先更新卡片再发请求：与原 App 一致，点击后立即响应，
+        # 后续迟到的旧快照由 coordinator 的 settle 窗口挡住。
+        previous = self.coordinator.apply_switch_optimistic(self.appliance_id, turn_on)
         try:
             result = await self.hass.async_add_executor_job(
                 self.coordinator.client.switch_appliance, self.appliance_id, turn_on
             )
         except TeleHEMSError as err:
+            self.coordinator.restore_switch_state(self.appliance_id, previous)
             raise HomeAssistantError(f"赫马设备开关控制失败：{err}") from err
         self.coordinator.apply_switch_result(self.appliance_id, result, turn_on)
 
