@@ -15,6 +15,9 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import TeleHEMSClient, TeleHEMSAuthError, TeleHEMSError
 from .const import (
     APPLIANCE_CACHE_SECONDS,
+    CONTROL_HOLD_SECONDS,
+    CONTROL_MISMATCHES,
+    CONTROL_TTL_SECONDS,
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
@@ -136,7 +139,7 @@ class TeleHEMSDataUpdateCoordinator(DataUpdateCoordinator[dict]):
                 item["runState"] = wanted
             else:
                 mismatches += 1
-                if mismatches < 2:
+                if mismatches < CONTROL_MISMATCHES:
                     item["runState"] = wanted
                     self._settle[appliance_id] = (wanted, expiry, hold_until, mismatches)
                 else:
@@ -144,17 +147,45 @@ class TeleHEMSDataUpdateCoordinator(DataUpdateCoordinator[dict]):
             appliances[appliance_id] = item
         return {**data, "appliances": appliances}
 
+    def snapshot_switch_state(self, appliance_id: str) -> dict | None:
+        """Return a copy of the current appliance state for rollback."""
+        item = ((self.data or {}).get("appliances") or {}).get(str(appliance_id))
+        return dict(item) if isinstance(item, dict) else None
+
+    def apply_switch_optimistic(self, appliance_id: str, is_on: bool) -> dict | None:
+        """Publish the accepted state immediately, before waiting for the cloud."""
+        previous = self.snapshot_switch_state(appliance_id)
+        self.apply_switch_result(appliance_id, None, is_on)
+        return previous
+
+    def restore_switch_state(self, appliance_id: str, previous: dict | None) -> None:
+        """Roll back an optimistic state after a definite command failure."""
+        aid = str(appliance_id)
+        self._settle.pop(aid, None)
+        if self.data is None:
+            return
+        appliances = dict(self.data.get("appliances") or {})
+        if previous is None:
+            appliances.pop(aid, None)
+        else:
+            appliances[aid] = dict(previous)
+        self.async_set_updated_data({**self.data, "appliances": appliances})
+
     def apply_switch_result(self, appliance_id: str, result: dict | None, is_on: bool) -> None:
         """Optimistically update switch state right after a control command."""
         if not self.data:
             return
         now = time.monotonic()
-        self._settle[str(appliance_id)] = ("1" if is_on else "0", now + 60.0, now + 8.0, 0)
+        self._settle[str(appliance_id)] = (
+            "1" if is_on else "0",
+            now + CONTROL_TTL_SECONDS,
+            now + CONTROL_HOLD_SECONDS,
+            0,
+        )
         appliances = dict(self.data.get("appliances") or {})
         item = dict(appliances.get(appliance_id) or {})
         if result:
             item.update(result)
-        else:
-            item["runState"] = "1" if is_on else "0"
+        item["runState"] = "1" if is_on else "0"
         appliances[appliance_id] = item
         self.async_set_updated_data({**self.data, "appliances": appliances})
